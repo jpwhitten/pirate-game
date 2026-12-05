@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compass &amp; Cutlass — a pirate board game</title>
+<style>
+  :root {
+    --ink: #3b2a1a;
+    --parchment: #f1e2bf;
+    --parchment-dark: #d9c393;
+    --sea: #2f6f86;
+    --accent: #a8322a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+    color: var(--ink);
+    background: #1d2b33 radial-gradient(circle at 50% 30%, #2c4652, #141d22);
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh;
+  }
+  header { text-align: center; color: var(--parchment); padding: 10px 10px 4px; }
+  header h1 { margin: 0; font-size: clamp(22px, 3vw, 34px); letter-spacing: 2px; font-variant: small-caps; }
+  header p { margin: 2px 0 0; opacity: .75; font-style: italic; font-size: 14px; }
+  main {
+    display: flex; gap: 16px; padding: 10px; width: 100%; max-width: 1400px;
+    align-items: flex-start; justify-content: center; flex-wrap: wrap;
+  }
+  .board-wrap {
+    flex: 1 1 640px; max-width: 1000px;
+    background: var(--parchment-dark);
+    padding: 10px; border-radius: 6px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 0 0 3px #8a6a3d;
+  }
+  #board { width: 100%; height: auto; display: block; border-radius: 3px; cursor: crosshair; touch-action: none; }
+  aside {
+    flex: 0 1 300px; min-width: 260px;
+    background: var(--parchment);
+    border-radius: 6px; padding: 14px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 0 0 3px #b89a66;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  #compass { width: 100%; max-width: 260px; aspect-ratio: 1; display: block; margin: 0 auto; }
+  .turn-banner {
+    text-align: center; font-size: 20px; font-variant: small-caps; font-weight: bold;
+    padding: 6px; border-radius: 4px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6);
+  }
+  .hint { text-align: center; font-size: 14px; min-height: 2.6em; font-style: italic; }
+  button {
+    font-family: inherit; font-size: 17px; font-weight: bold; letter-spacing: 1px;
+    padding: 10px 14px; border-radius: 5px; border: 2px solid #5a3d1f;
+    background: linear-gradient(#c8873f, #9b5d22); color: #fff8e6; cursor: pointer;
+    text-shadow: 0 1px 1px rgba(0,0,0,.5);
+  }
+  button:hover:not(:disabled) { filter: brightness(1.1); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.secondary { background: linear-gradient(#8d7656, #64502f); font-size: 14px; padding: 6px 10px; }
+  .players { display: flex; flex-direction: column; gap: 6px; }
+  .player {
+    display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px;
+    background: rgba(255,255,255,.35); border: 2px solid transparent; font-size: 15px;
+  }
+  .player.active { border-color: var(--ink); background: rgba(255,255,255,.65); }
+  .swatch { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--ink); flex: none; }
+  .player .name { flex: 1; font-weight: bold; }
+  .chests { letter-spacing: 1px; }
+  .log {
+    font-size: 13px; max-height: 150px; overflow-y: auto; background: rgba(255,255,255,.3);
+    border-radius: 4px; padding: 6px 8px; line-height: 1.35;
+  }
+  .log div + div { border-top: 1px dotted #b89a66; margin-top: 3px; padding-top: 3px; }
+  details { font-size: 13px; line-height: 1.4; }
+  details summary { cursor: pointer; font-weight: bold; font-size: 15px; }
+  details ul { padding-left: 18px; margin: 6px 0; }
+  .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+
+  .overlay {
+    position: fixed; inset: 0; background: rgba(10,16,20,.72);
+    display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px;
+  }
+  .overlay[hidden] { display: none; }
+  .card {
+    background: var(--parchment); border-radius: 8px; padding: 22px 26px; max-width: 460px; width: 100%;
+    box-shadow: 0 20px 60px rgba(0,0,0,.6), inset 0 0 0 4px #b89a66; text-align: center;
+  }
+  .card h2 { margin: 0 0 6px; font-variant: small-caps; font-size: 28px; }
+  .card p { margin: 8px 0; line-height: 1.45; }
+  .count-pick { display: flex; gap: 8px; justify-content: center; margin: 14px 0; }
+  .count-pick button { width: 56px; }
+  .count-pick button.sel { outline: 3px solid var(--ink); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚓ Compass &amp; Cutlass ⚓</h1>
+  <p>Spin the compass, set yer dividers, and sail for the gold.</p>
+</header>
+
+<main>
+  <div class="board-wrap">
+    <canvas id="board" width="1000" height="700" aria-label="Sea chart game board"></canvas>
+  </div>
+
+  <aside>
+    <div id="turnBanner" class="turn-banner">—</div>
+    <canvas id="compass" width="520" height="520" aria-label="Compass rose spinner"></canvas>
+    <div class="row">
+      <button id="spinBtn">🧭 Spin the Compass</button>
+    </div>
+    <div id="hint" class="hint"></div>
+    <div id="players" class="players"></div>
+    <div id="log" class="log" aria-live="polite"></div>
+    <details>
+      <summary>Ship's Articles (rules)</summary>
+      <ul>
+        <li><b>Spin the compass.</b> The needle lands on a point of the rose, and the number there is how many <b>leagues</b> (grid squares) yer compass can span this turn.</li>
+        <li><b>Set yer dividers.</b> A compass circle is drawn round yer ship. Click anywhere inside it to sail there in a straight line.</li>
+        <li><b>Mind the land!</b> Sail toward an island and ye'll drop anchor at its shore.</li>
+        <li><b>Dig for treasure.</b> End a move right beside an island marked with an ✗ to dig up its chest. A ship carries one chest at a time.</li>
+        <li><b>Bank it.</b> Sail back into yer own harbour (the flag of yer colour) to bank the chest.</li>
+        <li><b>Plunder!</b> End a move within 1 league of a rival carrying a chest and ye steal it — unless they're safe in their own harbour.</li>
+        <li><b>Becalmed</b> on the ☠ point? No wind — yer turn is lost.</li>
+        <li>First crew to bank <b>2 chests</b> wins!</li>
+      </ul>
+      <div class="row"><button id="newGameBtn" class="secondary">New Game</button></div>
+    </details>
+  </aside>
+</main>
+
+<div id="setup" class="overlay">
+  <div class="card">
+    <h2>Compass &amp; Cutlass</h2>
+    <p>A pass-and-play pirate board game. Each turn, spin the compass to see how far yer ship may sail, then plot yer course on the chart.</p>
+    <p><b>How many crews?</b></p>
+    <div class="count-pick" id="countPick">
+      <button data-n="2" class="sel">2</button>
+      <button data-n="3">3</button>
+      <button data-n="4">4</button>
+    </div>
+    <button id="startBtn">Hoist the Sails!</button>
+  </div>
+</div>
+
+<div id="winOverlay" class="overlay" hidden>
+  <div class="card">
+    <h2 id="winTitle">Victory!</h2>
+    <p id="winText"></p>
+    <button id="againBtn">Play Again</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- Board geometry (1 league = 1 grid square) ----------
+  const COLS = 20, ROWS = 14, S = 50;          // board is 20 x 14 leagues, 50px each
+  const W = COLS * S, H = ROWS * S;
+  const EDGE = 0.35;                            // how close to the board edge a ship may go
+  const PORT_RADIUS = 1.4;                      // within this of home port = in harbour
+  const SHORE_REACH = 0.7;                      // within this of a shoreline = can dig
+  const PLUNDER_RANGE = 1.0;
+  const CHESTS_TO_WIN = 2;
+
+  const CREWS = [
+    { name: 'Crimson Corsairs', color: '#c0392b', port: { x: 1.3, y: 1.3 } },
+    { name: 'Azure Buccaneers', color: '#2e6fd1', port: { x: COLS - 1.3, y: ROWS - 1.3 } },
+    { name: 'Golden Rovers',    color: '#e0a21b', port: { x: COLS - 1.3, y: 1.3 } },
+    { name: 'Emerald Raiders',  color: '#239b56', port: { x: 1.3, y: ROWS - 1.3 } },
+  ];
+
+  // Compass rose points: N, NE, E, SE, S, SW, W, NW  (0 = becalmed)
+  const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const SPANS  = [ 6,   3,    5,   2,    4,   0,    5,   3  ];
+
+  // ---------- DOM ----------
+  const board = document.getElementById('board');
+  const ctx = board.getContext('2d');
+  const compassCanvas = document.getElementById('compass');
+  const cctx = compassCanvas.getContext('2d');
+  const spinBtn = document.getElementById('spinBtn');
+  const hintEl = document.getElementById('hint');
+  const bannerEl = document.getElementById('turnBanner');
+  const playersEl = document.getElementById('players');
+  const logEl = document.getElementById('log');
+  const setupEl = document.getElementById('setup');
+  const winEl = document.getElementById('winOverlay');
+
+  // ---------- State ----------
+  let state = null;
+  let staticLayer = null;   // pre-rendered sea + islands
+  let pointer = null;       // {x,y} in leagues
+  let needleAngle = 0;      // radians, 0 = north, clockwise
+  let spinAnim = null;
+  let sailAnim = null;
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  // ---------- Islands ----------
+  function makeIsland(cx, cy, base) {
+    const n = 18;
+    let radii = Array.from({ length: n }, () => base * rand(0.72, 1.2));
+    // smooth the outline a couple of times
+    for (let k = 0; k < 2; k++) {
+      radii = radii.map((r, i) => (radii[(i + n - 1) % n] + 2 * r + radii[(i + 1) % n]) / 4);
+    }
+    const trees = [];
+    const tCount = Math.round(base * 2.5);
+    for (let i = 0; i < tCount; i++) {
+      const a = rand(0, Math.PI * 2), r = rand(0.15, 0.55) * base;
+      trees.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+    return { x: cx, y: cy, base, radii, trees, chest: false, dug: false, name: '' };
+  }
+
+  function islandRadiusAt(isl, ang) {
+    const n = isl.radii.length;
+    let t = ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2) * n;
+    const i = Math.floor(t) % n, f = t - Math.floor(t);
+    const r0 = isl.radii[i], r1 = isl.radii[(i + 1) % n];
+    // cosine interpolation for a smooth coastline
+    const g = (1 - Math.cos(f * Math.PI)) / 2;
+    return r0 * (1 - g) + r1 * g;
+  }
+
+  function shoreDistance(isl, p) {
+    const d = Math.hypot(p.x - isl.x, p.y - isl.y);
+    return d - islandRadiusAt(isl, Math.atan2(p.y - isl.y, p.x - isl.x));
+  }
+
+  function inLand(p) {
+    return state.islands.some(isl => shoreDistance(isl, p) < 0.12);
+  }
+
+  function inBounds(p) {
+    return p.x >= EDGE && p.y >= EDGE && p.x <= COLS - EDGE && p.y <= ROWS - EDGE;
+  }
+
+  const ISLAND_NAMES = ['Skull Rock', 'Dead Man\'s Cay', 'Parrot Key', 'Rum Isle', 'Cutlass Atoll',
+    'Mermaid\'s Rest', 'Gallows Point', 'Doubloon Island', 'Kraken\'s Tooth', 'Bonebreak Reef',
+    'Black Powder Isle', 'Siren Shoal'];
+
+  function generateIslands(numPlayers) {
+    const ports = CREWS.map(c => c.port);
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const islands = [];
+      let tries = 0;
+      while (islands.length < 10 && tries < 2000) {
+        tries++;
+        const base = rand(0.75, 1.5);
+        const x = rand(2.6, COLS - 2.6), y = rand(2.2, ROWS - 2.2);
+        const ok = ports.every(pt => Math.hypot(pt.x - x, pt.y - y) > base * 1.25 + 2.6) &&
+                   islands.every(o => Math.hypot(o.x - x, o.y - y) > (o.base + base) * 1.25 + 1.4);
+        if (ok) islands.push(makeIsland(x, y, base));
+      }
+      if (islands.length < 8) continue;
+      const names = ISLAND_NAMES.slice().sort(() => Math.random() - 0.5);
+      islands.forEach((isl, i) => isl.name = names[i % names.length]);
+      // place treasure on islands spread across the map; favour islands near the middle
+      const chests = numPlayers * 2 + 1;
+      const centre = { x: COLS / 2, y: ROWS / 2 };
+      const order = islands.slice().sort((a, b) => (dist(a, centre) + rand(0, 4)) - (dist(b, centre) + rand(0, 4)));
+      order.slice(0, Math.min(chests, islands.length)).forEach(isl => isl.chest = true);
+      return islands;
+    }
+    return [];
+  }
+
+  // ---------- Game setup ----------
+  function newGame(numPlayers) {
+    const players = CREWS.slice(0, numPlayers).map((c, i) => ({
+      id: i, name: c.name, color: c.color, port: c.port,
+      x: c.port.x, y: c.port.y,
+      heading: Math.atan2(ROWS / 2 - c.port.y, COLS / 2 - c.port.x),
+      carrying: false, banked: 0,
+    }));
+    state = {
+      players, islands: [], current: 0,
+      phase: 'spin',  // spin | spinning | aim | sailing | over
+      span: 0, wake: [], turn: 1,
+    };
+    state.islands = generateIslands(numPlayers);
+    staticLayer = renderStaticLayer();
+    logEl.innerHTML = '';
+    log(`A new voyage begins! ${numPlayers} crews set sail. Bank ${CHESTS_TO_WIN} chests to win.`);
+    needleAngle = 0;
+    startTurn();
+  }
+
+  function cur() { return state.players[state.current]; }
+
+  function startTurn() {
+    state.phase = 'spin';
+    state.span = 0;
+    updateUI();
+  }
+
+  function endTurn() {
+    if (state.phase === 'over') return;
+    state.current = (state.current + 1) % state.players.length;
+    if (state.current === 0) state.turn++;
+    startTurn();
+  }
+
+  // ---------- Spinning the compass ----------
+  function spin() {
+    if (!state || state.phase !== 'spin') return;
+    state.phase = 'spinning';
+    updateUI();
+    const idx = Math.floor(Math.random() * POINTS.length);
+    const target = idx * Math.PI / 4 + rand(-0.28, 0.28);   // land somewhere within the point's wedge
+    const startA = needleAngle;
+    const base = startA - (startA % (Math.PI * 2));
+    const endA = base + Math.PI * 2 * (3 + Math.floor(rand(0, 2))) + target;
+    const t0 = performance.now(), dur = 2200;
+    spinAnim = (now) => {
+      const t = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - t, 3.2);
+      needleAngle = startA + (endA - startA) * e;
+      if (t >= 1) {
+        spinAnim = null;
+        needleAngle = endA;
+        onSpinResult(idx);
+      }
+    };
+  }
+
+  function onSpinResult(idx) {
+    const p = cur();
+    const span = SPANS[idx];
+    if (span === 0) {
+      log(`<b style="color:${p.color}">${p.name}</b> spun ☠ ${POINTS[idx]} — becalmed! No wind this turn.`);
+      state.phase = 'becalmed';
+      updateUI();
+      setTimeout(endTurn, 1400);
+      return;
+    }
+    state.span = span;
+    state.phase = 'aim';
+    log(`<b style="color:${p.color}">${p.name}</b> spun ${POINTS[idx]}: compass spans <b>${span}</b> leagues.`);
+    updateUI();
+  }
+
+  // ---------- Plotting a course ----------
+  // Returns the course from the ship toward `target`, clamped to the compass span
+  // and stopping at the first shoreline or board edge.
+  function plotCourse(target) {
+    const p = cur();
+    const from = { x: p.x, y: p.y };
+    let dx = target.x - from.x, dy = target.y - from.y;
+    let len = Math.hypot(dx, dy);
+    if (len < 0.05) return null;
+    const want = Math.min(len, state.span);
+    dx /= len; dy /= len;
+    const step = 0.04;
+    let travelled = 0, blocked = null;
+    for (let d = step; d <= want + 1e-9; d += step) {
+      const q = { x: from.x + dx * d, y: from.y + dy * d };
+      if (!inBounds(q)) { blocked = 'edge'; break; }
+      if (inLand(q)) { blocked = 'land'; break; }
+      travelled = d;
+    }
+    if (!blocked) travelled = want;
+    return {
+      from, dir: { x: dx, y: dy }, want, travelled, blocked,
+      to: { x: from.x + dx * travelled, y: from.y + dy * travelled },
+      ideal: { x: from.x + dx * want, y: from.y + dy * want },
+    };
+  }
+
+  function sailTo(target) {
+    if (state.phase !== 'aim') return;
+    const course = plotCourse(target);
+    if (!course || course.travelled < 0.1) {
+      flashHint('Ye can\'t sail that way, matey — pick a spot on open water.');
+      return;
+    }
+    const p = cur();
+    state.phase = 'sailing';
+    updateUI();
+    const t0 = performance.now();
+    const dur = 500 + course.travelled * 260;
+    const startHeading = p.heading;
+    const endHeading = Math.atan2(course.dir.y, course.dir.x);
+    let dh = endHeading - startHeading;
+    while (dh > Math.PI) dh -= Math.PI * 2;
+    while (dh < -Math.PI) dh += Math.PI * 2;
+    state.wake = [];
+    sailAnim = (now) => {
+      const t = Math.min(1, (now - t0) / dur);
+      const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      p.heading = startHeading + dh * Math.min(1, t * 4);
+      p.x = course.from.x + course.dir.x * course.travelled * e;
+      p.y = course.from.y + course.dir.y * course.travelled * e;
+      state.wake.push({ x: p.x, y: p.y });
+      if (state.wake.length > 60) state.wake.shift();
+      if (t >= 1) {
+        sailAnim = null;
+        p.x = course.to.x; p.y = course.to.y;
+        const where = course.blocked === 'land' ? ' and dropped anchor at the shore' : '';
+        log(`Sailed ${course.travelled.toFixed(1)} leagues${where}.`);
+        resolveArrival();
+      }
+    };
+  }
+
+  function nearestIsland(p) {
+    let best = null, bd = Infinity;
+    for (const isl of state.islands) {
+      const d = shoreDistance(isl, p);
+      if (d < bd) { bd = d; best = isl; }
+    }
+    return { isl: best, d: bd };
+  }
+
+  function resolveArrival() {
+    const p = cur();
+    const tag = `<b style="color:${p.color}">${p.name}</b>`;
+
+    // Bank treasure at home port
+    if (p.carrying && dist(p, p.port) <= PORT_RADIUS) {
+      p.carrying = false;
+      p.banked++;
+      log(`💰 ${tag} banked a chest in their harbour! (${p.banked}/${CHESTS_TO_WIN})`);
+      if (p.banked >= CHESTS_TO_WIN) return win(p);
+    }
+
+    // Plunder a rival carrying treasure
+    if (!p.carrying) {
+      const victim = state.players.find(o => o !== p && o.carrying &&
+        dist(o, p) <= PLUNDER_RANGE && dist(o, o.port) > PORT_RADIUS);
+      if (victim) {
+        victim.carrying = false;
+        p.carrying = true;
+        log(`⚔️ ${tag} boarded the <b style="color:${victim.color}">${victim.name}</b> and plundered their chest!`);
+      }
+    }
+
+    // Dig for treasure
+    if (!p.carrying) {
+      const { isl, d } = nearestIsland(p);
+      if (isl && d <= SHORE_REACH && isl.chest) {
+        isl.chest = false;
+        isl.dug = true;
+        p.carrying = true;
+        staticLayer = renderStaticLayer();
+        log(`⛏️ ${tag} dug up the treasure on <i>${isl.name}</i>! Now get it home.`);
+      } else if (isl && d <= SHORE_REACH && isl.dug) {
+        log(`${tag} found only an empty hole on <i>${isl.name}</i>.`);
+      }
+    }
+
+    const remaining = state.islands.filter(i => i.chest).length;
+    if (remaining === 0 && !state.players.some(o => o.carrying) && state.phase !== 'over') {
+      // Should not happen (enough chests exist), but end gracefully just in case.
+      const best = state.players.slice().sort((a, b) => b.banked - a.banked)[0];
+      return win(best);
+    }
+
+    updateUI();
+    setTimeout(endTurn, 450);
+  }
+
+  function win(p) {
+    state.phase = 'over';
+    updateUI();
+    document.getElementById('winTitle').textContent = `${p.name} win!`;
+    document.getElementById('winTitle').style.color = p.color;
+    document.getElementById('winText').textContent =
+      `With ${p.banked} chests of gold stowed in their harbour after ${state.turn} rounds, the ${p.name} rule the seven seas. Yo ho ho!`;
+    setTimeout(() => { winEl.hidden = false; }, 700);
+  }
+
+  // ---------- UI ----------
+  let hintTimer = null;
+  function flashHint(msg) {
+    hintEl.textContent = msg;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(updateUI, 1800);
+  }
+
+  function log(html) {
+    const d = document.createElement('div');
+    d.innerHTML = html;
+    logEl.prepend(d);
+  }
+
+  function updateUI() {
+    if (!state) return;
+    const p = cur();
+    bannerEl.textContent = state.phase === 'over' ? 'Game Over' : `${p.name}`;
+    bannerEl.style.background = p.color;
+    spinBtn.disabled = state.phase !== 'spin';
+    const hints = {
+      spin: p.carrying ? 'Ye have a chest aboard — spin and make for yer harbour!' : 'Spin the compass to see how far ye can sail.',
+      spinning: 'The needle spins…',
+      aim: `Yer compass spans ${state.span} leagues. Click inside the circle to set yer course.`,
+      sailing: 'Full sail ahead!',
+      becalmed: 'Becalmed! The sails hang limp…',
+      over: 'The voyage is over.',
+    };
+    hintEl.textContent = hints[state.phase] || '';
+    playersEl.innerHTML = state.players.map((o, i) => `
+      <div class="player ${i === state.current && state.phase !== 'over' ? 'active' : ''}">
+        <span class="swatch" style="background:${o.color}"></span>
+        <span class="name">${o.name}</span>
+        <span title="carrying a chest">${o.carrying ? '📦' : ''}</span>
+        <span class="chests" title="chests banked">${'💰'.repeat(o.banked)}${'·'.repeat(Math.max(0, CHESTS_TO_WIN - o.banked))}</span>
+      </div>`).join('');
+  }
+
+  // ---------- Rendering: static sea chart ----------
+  function islandPath(c, isl, grow = 0, scale = 1) {
+    c.beginPath();
+    const n = 72;
+    for (let i = 0; i <= n; i++) {
+      const a = i / n * Math.PI * 2;
+      const r = islandRadiusAt(isl, a) * scale + grow;
+      const x = (isl.x + Math.cos(a) * r) * S, y = (isl.y + Math.sin(a) * r) * S;
+      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.closePath();
+  }
+
+  function renderStaticLayer() {
+    const layer = document.createElement('canvas');
+    layer.width = W; layer.height = H;
+    const c = layer.getContext('2d');
+
+    // sea
+    const g = c.createRadialGradient(W / 2, H / 2, 50, W / 2, H / 2, W * 0.7);
+    g.addColorStop(0, '#5aa3b5');
+    g.addColorStop(1, '#2d6a80');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+
+    // little wave marks
+    c.strokeStyle = 'rgba(255,255,255,.16)';
+    c.lineWidth = 1.5;
+    for (let i = 0; i < 140; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      c.beginPath();
+      c.arc(x, y, 6, Math.PI * 1.1, Math.PI * 1.9);
+      c.arc(x + 11, y, 6, Math.PI * 1.1, Math.PI * 1.9);
+      c.stroke();
+    }
+
+    // grid (1 league squares)
+    c.strokeStyle = 'rgba(240,228,200,.22)';
+    c.lineWidth = 1;
+    for (let i = 1; i < COLS; i++) { c.beginPath(); c.moveTo(i * S, 0); c.lineTo(i * S, H); c.stroke(); }
+    for (let j = 1; j < ROWS; j++) { c.beginPath(); c.moveTo(0, j * S); c.lineTo(W, j * S); c.stroke(); }
+
+    // grid labels
+    c.fillStyle = 'rgba(250,240,215,.55)';
+    c.font = 'bold 11px Georgia';
+    c.textAlign = 'center'; c.textBaseline = 'top';
+    for (let i = 0; i < COLS; i++) c.fillText(String.fromCharCode(65 + i), i * S + S / 2, 13);
+    c.textAlign = 'left'; c.textBaseline = 'middle';
+    for (let j = 0; j < ROWS; j++) c.fillText(String(j + 1), 14, j * S + S / 2);
+
+    // rhumb lines from a decorative rose in the middle
+    c.save();
+    c.strokeStyle = 'rgba(80,40,20,.13)';
+    c.lineWidth = 1;
+    for (let k = 0; k < 16; k++) {
+      const a = k * Math.PI / 8;
+      c.beginPath();
+      c.moveTo(W / 2, H / 2);
+      c.lineTo(W / 2 + Math.cos(a) * 1200, H / 2 + Math.sin(a) * 1200);
+      c.stroke();
+    }
+    c.restore();
+
+    // harbours
+    for (const crew of state.players) {
+      const px = crew.port.x * S, py = crew.port.y * S;
+      c.save();
+      c.beginPath();
+      c.arc(px, py, PORT_RADIUS * S, 0, Math.PI * 2);
+      c.fillStyle = hexA(crew.color, 0.22);
+      c.fill();
+      c.setLineDash([6, 5]);
+      c.strokeStyle = hexA(crew.color, 0.9);
+      c.lineWidth = 2.5;
+      c.stroke();
+      c.restore();
+      // dock + flag
+      c.fillStyle = '#6b4a2b';
+      const ox = crew.port.x < COLS / 2 ? -1 : 1, oy = crew.port.y < ROWS / 2 ? -1 : 1;
+      const fx = px + ox * 30, fy = py + oy * 30;
+      c.fillRect(fx - 14, fy - 4, 28, 8);
+      c.strokeStyle = '#3b2a1a'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx, fy - 30); c.stroke();
+      c.fillStyle = crew.color;
+      c.beginPath(); c.moveTo(fx, fy - 30); c.lineTo(fx + 20, fy - 24); c.lineTo(fx, fy - 18); c.closePath(); c.fill();
+    }
+
+    // islands
+    for (const isl of state.islands) {
+      // shallows
+      islandPath(c, isl, 0.32);
+      c.fillStyle = 'rgba(160,220,210,.45)';
+      c.fill();
+      // sand
+      islandPath(c, isl, 0);
+      c.fillStyle = '#e8d29a';
+      c.fill();
+      c.strokeStyle = '#8a6a3d';
+      c.lineWidth = 2;
+      c.stroke();
+      // grass
+      islandPath(c, isl, 0, 0.68);
+      c.fillStyle = '#7aa557';
+      c.fill();
+      // palm trees
+      for (const t of isl.trees) {
+        if (Math.hypot(t.x - isl.x, t.y - isl.y) < 0.28 && (isl.chest || isl.dug)) continue;
+        drawPalm(c, t.x * S, t.y * S);
+      }
+      // treasure mark
+      const cx = isl.x * S, cy = isl.y * S;
+      if (isl.chest) {
+        c.strokeStyle = '#a8231c';
+        c.lineWidth = 5; c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(cx - 9, cy - 9); c.lineTo(cx + 9, cy + 9);
+        c.moveTo(cx + 9, cy - 9); c.lineTo(cx - 9, cy + 9);
+        c.stroke();
+      } else if (isl.dug) {
+        c.fillStyle = '#5b4026';
+        c.beginPath(); c.ellipse(cx, cy, 9, 6, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#c9a86a';
+        c.beginPath(); c.ellipse(cx + 12, cy + 3, 6, 3.5, 0, 0, Math.PI * 2); c.fill();
+      }
+      // name
+      c.font = 'italic 12px Georgia';
+      c.textAlign = 'center'; c.textBaseline = 'top';
+      const ny = (isl.y + islandRadiusAt(isl, Math.PI / 2) + 0.12) * S;
+      c.lineWidth = 3; c.strokeStyle = 'rgba(30,60,70,.55)';
+      c.strokeText(isl.name, cx, ny);
+      c.fillStyle = '#fbf0d4';
+      c.fillText(isl.name, cx, ny);
+    }
+
+    // decorative frame
+    c.strokeStyle = '#5a3d1f'; c.lineWidth = 6;
+    c.strokeRect(3, 3, W - 6, H - 6);
+    c.strokeStyle = '#d9c393'; c.lineWidth = 2;
+    c.strokeRect(9, 9, W - 18, H - 18);
+    return layer;
+  }
+
+  function drawPalm(c, x, y) {
+    c.fillStyle = '#6b4a2b';
+    c.fillRect(x - 1.2, y - 2, 2.4, 7);
+    c.fillStyle = '#2f6b2a';
+    for (let k = 0; k < 5; k++) {
+      const a = k / 5 * Math.PI * 2 - Math.PI / 2;
+      c.beginPath();
+      c.ellipse(x + Math.cos(a) * 4, y - 3 + Math.sin(a) * 3, 5, 2, a, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  function hexA(hex, a) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+  }
+
+  // ---------- Rendering: dynamic board ----------
+  function drawShip(c, p, time, active) {
+    const x = p.x * S, y = p.y * S;
+    c.save();
+    c.translate(x, y);
+    if (active && state.phase !== 'over') {
+      c.beginPath();
+      c.arc(0, 0, 24 + Math.sin(time / 250) * 2, 0, Math.PI * 2);
+      c.strokeStyle = hexA(p.color, 0.8);
+      c.lineWidth = 3;
+      c.stroke();
+    }
+    c.rotate(p.heading + Math.sin(time / 600 + p.id) * 0.04);
+    // hull (points along +x)
+    c.beginPath();
+    c.moveTo(20, 0);
+    c.quadraticCurveTo(10, -9, -14, -8);
+    c.lineTo(-16, 0);
+    c.lineTo(-14, 8);
+    c.quadraticCurveTo(10, 9, 20, 0);
+    c.closePath();
+    c.fillStyle = '#7a4e2a';
+    c.fill();
+    c.strokeStyle = '#3b2412'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#a77445';
+    c.fillRect(-10, -4, 22, 8);
+    // sails (seen from above as curved bars)
+    c.fillStyle = '#fbf3df';
+    c.strokeStyle = p.color; c.lineWidth = 2.5;
+    for (const sx of [6, -5]) {
+      c.beginPath();
+      c.moveTo(sx, -12);
+      c.quadraticCurveTo(sx + 7, 0, sx, 12);
+      c.quadraticCurveTo(sx + 3, 0, sx, -12);
+      c.fill(); c.stroke();
+    }
+    // flag
+    c.fillStyle = p.color;
+    c.fillRect(-18, -3, -8, 6);
+    // carried chest
+    if (p.carrying) {
+      c.rotate(-(p.heading + Math.sin(time / 600 + p.id) * 0.04));
+      c.fillStyle = '#8b5a2b';
+      c.fillRect(-7, -26, 14, 10);
+      c.fillStyle = '#f2c230';
+      c.fillRect(-7, -23, 14, 2);
+      c.fillRect(-1.5, -23, 3, 5);
+      c.strokeStyle = '#3b2412'; c.lineWidth = 1.5;
+      c.strokeRect(-7, -26, 14, 10);
+    }
+    c.restore();
+  }
+
+  function drawDividers(c, from, to, span) {
+    // a drafting compass: needle leg on the ship, pencil leg on the circle
+    const ax = from.x * S, ay = from.y * S;
+    const bx = to.x * S, by = to.y * S;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const legLen = Math.max(len * 0.62, 60);
+    const h = Math.sqrt(Math.max(0, legLen * legLen - (len / 2) * (len / 2)));
+    // hinge sits "up" from the midpoint (perpendicular, toward negative y side)
+    let nx = (ay - by) / len, ny = (bx - ax) / len;
+    if (ny > 0) { nx = -nx; ny = -ny; }
+    const hx = mx + nx * h, hy = my + ny * h;
+    c.save();
+    c.lineCap = 'round';
+    c.strokeStyle = 'rgba(40,30,20,.35)';
+    c.lineWidth = 7;
+    c.beginPath(); c.moveTo(ax + 3, ay + 4); c.lineTo(hx + 3, hy + 4); c.lineTo(bx + 3, by + 4); c.stroke();
+    c.strokeStyle = '#b9a26a';
+    c.lineWidth = 5;
+    c.beginPath(); c.moveTo(ax, ay); c.lineTo(hx, hy); c.lineTo(bx, by); c.stroke();
+    c.strokeStyle = '#efe0a8';
+    c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(ax, ay); c.lineTo(hx, hy); c.lineTo(bx, by); c.stroke();
+    c.fillStyle = '#7d6534';
+    c.beginPath(); c.arc(hx, hy, 6, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#efe0a8';
+    c.beginPath(); c.arc(hx, hy, 2.5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#333';
+    c.beginPath(); c.arc(bx, by, 3, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+
+  function render(time) {
+    if (spinAnim) spinAnim(time);
+    if (sailAnim) sailAnim(time);
+
+    ctx.clearRect(0, 0, W, H);
+    if (!state) { requestAnimationFrame(render); return; }
+    ctx.drawImage(staticLayer, 0, 0);
+
+    const p = cur();
+
+    // wake trail
+    if (state.wake.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,.5)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([2, 6]);
+      ctx.beginPath();
+      state.wake.forEach((w, i) => i ? ctx.lineTo(w.x * S, w.y * S) : ctx.moveTo(w.x * S, w.y * S));
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // compass circle + course preview
+    if (state.phase === 'aim') {
+      const r = state.span * S;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x * S, p.y * S, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,248,220,.13)';
+      ctx.fill();
+      ctx.setLineDash([10, 7]);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255,248,220,.9)';
+      ctx.stroke();
+      ctx.restore();
+
+      // league tick marks on the circle radius (like a scale)
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,248,220,.85)';
+      for (let k = 1; k <= state.span; k++) {
+        ctx.beginPath();
+        ctx.arc(p.x * S + k * S, p.y * S, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      const aimAt = pointer || { x: p.x + state.span * Math.cos(p.heading), y: p.y + state.span * Math.sin(p.heading) };
+      const course = plotCourse(aimAt);
+      if (course) {
+        // intended (full) line
+        ctx.save();
+        ctx.lineCap = 'round';
+        if (course.blocked) {
+          ctx.strokeStyle = 'rgba(200,40,30,.6)';
+          ctx.setLineDash([4, 6]);
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(course.to.x * S, course.to.y * S);
+          ctx.lineTo(course.ideal.x * S, course.ideal.y * S);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#fff6d8';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(course.from.x * S, course.from.y * S);
+        ctx.lineTo(course.to.x * S, course.to.y * S);
+        ctx.stroke();
+        // destination marker
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#fff6d8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(course.to.x * S, course.to.y * S, 7, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+
+        // label with distance
+        const label = `${course.travelled.toFixed(1)} lg${course.blocked === 'land' ? ' ⚓ shore' : ''}`;
+        ctx.font = 'bold 14px Georgia';
+        const tw = ctx.measureText(label).width;
+        let lx = course.to.x * S + 12, ly = course.to.y * S - 22;
+        if (lx + tw + 10 > W) lx = course.to.x * S - tw - 22;
+        if (ly < 6) ly = course.to.y * S + 10;
+        ctx.fillStyle = 'rgba(40,28,16,.8)';
+        ctx.fillRect(lx, ly, tw + 10, 20);
+        ctx.fillStyle = '#fff6d8';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(label, lx + 5, ly + 10);
+        ctx.restore();
+
+        // the drafting compass, measuring along the course
+        const pencil = { x: p.x + course.dir.x * state.span, y: p.y + course.dir.y * state.span };
+        drawDividers(ctx, p, pencil, state.span);
+      }
+    }
+
+    // ships (current on top)
+    state.players.forEach((o, i) => { if (i !== state.current) drawShip(ctx, o, time, false); });
+    drawShip(ctx, p, time, true);
+
+    drawCompass(time);
+    requestAnimationFrame(render);
+  }
+
+  // ---------- Compass rose (the spinner) ----------
+  function drawCompass(time) {
+    const c = cctx, size = compassCanvas.width, R = size / 2;
+    c.clearRect(0, 0, size, size);
+    c.save();
+    c.translate(R, R);
+
+    // outer ring
+    c.beginPath(); c.arc(0, 0, R - 6, 0, Math.PI * 2);
+    c.fillStyle = '#e9d6a7'; c.fill();
+    c.lineWidth = 10; c.strokeStyle = '#6b4a2b'; c.stroke();
+    c.beginPath(); c.arc(0, 0, R - 114, 0, Math.PI * 2);
+    c.lineWidth = 3; c.strokeStyle = '#8a6a3d'; c.stroke();
+
+    // wedges for each point, shaded alternately, highlighted when result is set
+    const activeIdx = (state && (state.phase === 'aim' || state.phase === 'becalmed' || state.phase === 'sailing'))
+      ? Math.round(((needleAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI / 4)) % 8 : -1;
+    for (let i = 0; i < 8; i++) {
+      const a0 = i * Math.PI / 4 - Math.PI / 8 - Math.PI / 2, a1 = a0 + Math.PI / 4;
+      c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, R - 11, a0, a1); c.closePath();
+      c.fillStyle = i === activeIdx ? 'rgba(200,60,40,.35)' : (i % 2 ? 'rgba(120,90,50,.10)' : 'rgba(255,255,255,.18)');
+      c.fill();
+    }
+
+    // star
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 - Math.PI / 2;
+      const long = i % 2 === 0;
+      const L = long ? R - 116 : R - 150, w = long ? 22 : 15;
+      c.save();
+      c.rotate(a);
+      c.beginPath(); c.moveTo(L, 0); c.lineTo(0, -w); c.lineTo(0, 0); c.closePath();
+      c.fillStyle = long ? '#3b2a1a' : '#8a6a3d'; c.fill();
+      c.beginPath(); c.moveTo(L, 0); c.lineTo(0, w); c.lineTo(0, 0); c.closePath();
+      c.fillStyle = long ? '#c9a86a' : '#e9d6a7'; c.fill();
+      c.strokeStyle = '#3b2a1a'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(L, 0); c.lineTo(0, -w); c.lineTo(-w * 0.0, 0); c.lineTo(0, w); c.closePath(); c.stroke();
+      c.restore();
+    }
+
+    // labels: direction letter on the outer ring, span value just inside it
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 - Math.PI / 2;
+      const rx = Math.cos(a), ry = Math.sin(a);
+      c.fillStyle = '#3b2a1a';
+      c.font = `bold ${i % 2 ? 24 : 32}px Georgia`;
+      c.fillText(POINTS[i], rx * (R - 36), ry * (R - 36));
+      const val = SPANS[i];
+      const vx = rx * (R - 84), vy = ry * (R - 84);
+      c.beginPath(); c.arc(vx, vy, 25, 0, Math.PI * 2);
+      c.fillStyle = val ? '#fbf3df' : '#2b2b2b'; c.fill();
+      c.lineWidth = 2; c.strokeStyle = '#3b2a1a'; c.stroke();
+      c.fillStyle = val ? '#a8322a' : '#fbf3df';
+      c.font = 'bold 30px Georgia';
+      c.fillText(val ? String(val) : '☠', vx, vy + 1);
+    }
+
+    // needle
+    c.save();
+    c.rotate(needleAngle);
+    c.shadowColor = 'rgba(0,0,0,.4)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
+    c.beginPath(); c.moveTo(0, -(R - 56)); c.lineTo(13, 0); c.lineTo(-13, 0); c.closePath();
+    c.fillStyle = '#b8281f'; c.fill();
+    c.beginPath(); c.moveTo(0, R - 110); c.lineTo(13, 0); c.lineTo(-13, 0); c.closePath();
+    c.fillStyle = '#e8e2d0'; c.fill();
+    c.shadowColor = 'transparent';
+    c.strokeStyle = '#3b2a1a'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(0, -(R - 56)); c.lineTo(13, 0); c.lineTo(0, R - 110); c.lineTo(-13, 0); c.closePath(); c.stroke();
+    c.restore();
+    c.beginPath(); c.arc(0, 0, 14, 0, Math.PI * 2);
+    c.fillStyle = '#c9a86a'; c.fill();
+    c.strokeStyle = '#3b2a1a'; c.lineWidth = 3; c.stroke();
+
+    c.restore();
+  }
+
+  // ---------- Input ----------
+  function toBoard(e) {
+    const r = board.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width * COLS, y: (e.clientY - r.top) / r.height * ROWS };
+  }
+  board.addEventListener('pointermove', e => { pointer = toBoard(e); });
+  board.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') pointer = null; });
+  board.addEventListener('pointerdown', e => {
+    if (!state) return;
+    pointer = toBoard(e);
+    if (state.phase === 'aim') {
+      // on touch, the first tap only aims; a second tap near the same spot confirms
+      if (e.pointerType === 'touch') {
+        if (board._pendingTap && dist(board._pendingTap, pointer) < 0.6) {
+          board._pendingTap = null;
+          sailTo(pointer);
+        } else {
+          board._pendingTap = pointer;
+          flashHint('Tap the same spot again to set sail.');
+        }
+      } else {
+        sailTo(pointer);
+      }
+    } else if (state.phase === 'spin') {
+      flashHint('Spin the compass first!');
+    }
+  });
+  spinBtn.addEventListener('click', spin);
+  document.addEventListener('keydown', e => {
+    if ((e.code === 'Space' || e.code === 'Enter') && state && state.phase === 'spin' && setupEl.hidden && winEl.hidden) {
+      e.preventDefault();
+      spin();
+    }
+  });
+
+  let chosenCount = 2;
+  document.querySelectorAll('#countPick button').forEach(b => b.addEventListener('click', () => {
+    chosenCount = +b.dataset.n;
+    document.querySelectorAll('#countPick button').forEach(x => x.classList.toggle('sel', x === b));
+  }));
+  document.getElementById('startBtn').addEventListener('click', () => {
+    setupEl.hidden = true;
+    newGame(chosenCount);
+  });
+  document.getElementById('againBtn').addEventListener('click', () => {
+    winEl.hidden = true;
+    setupEl.hidden = false;
+  });
+  document.getElementById('newGameBtn').addEventListener('click', () => {
+    setupEl.hidden = false;
+  });
+
+  // expose a tiny hook for automated testing
+  window.__game = { get state() { return state; }, spin, sailTo, newGame };
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
