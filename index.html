@@ -90,6 +90,38 @@
   .count-pick { display: flex; gap: 8px; justify-content: center; margin: 14px 0; }
   .count-pick button { width: 56px; }
   .count-pick button.sel { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+  /* ---------- Ship player boards ---------- */
+  .ship-boards {
+    display: flex; gap: 14px; padding: 0 10px 20px; width: 100%; max-width: 1400px;
+    justify-content: center; flex-wrap: wrap;
+  }
+  .ship-board {
+    flex: 1 1 300px; max-width: 340px;
+    background: var(--parchment); border-radius: 6px; padding: 10px 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45), inset 0 0 0 3px #b89a66;
+    border-top: 8px solid var(--c); opacity: .82; transition: opacity .2s, transform .2s;
+  }
+  .ship-board.active { opacity: 1; transform: translateY(-3px); box-shadow: 0 0 0 3px var(--c), 0 10px 28px rgba(0,0,0,.55), inset 0 0 0 3px #b89a66; }
+  .sb-head { display: flex; align-items: center; gap: 10px; }
+  .sb-head svg { width: 64px; height: 40px; flex: none; }
+  .sb-name { font-weight: bold; font-variant: small-caps; font-size: 18px; color: var(--c); filter: brightness(.8); }
+  .sb-stats { font-size: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .sb-status { font-size: 12px; font-style: italic; margin: 6px 0; padding: 3px 6px; border-radius: 3px; background: rgba(0,0,0,.06); }
+  .sb-status.open { background: rgba(35,155,86,.18); font-weight: bold; }
+  .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .slot {
+    background: rgba(255,255,255,.4); border: 2px dashed #b89a66; border-radius: 5px;
+    padding: 5px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; align-items: center;
+  }
+  .slot.owned { border-style: solid; border-color: #6b4a2b; background: rgba(255,248,225,.85); }
+  .slot-icon { font-size: 22px; line-height: 1; }
+  .slot.none .slot-icon { filter: grayscale(1); opacity: .5; }
+  .slot-name { font-size: 12px; font-weight: bold; line-height: 1.1; }
+  .pips { font-size: 11px; letter-spacing: 2px; color: #6b4a2b; }
+  .slot-desc { font-size: 10.5px; line-height: 1.2; min-height: 2.4em; opacity: .85; }
+  .slot button { font-size: 12px; padding: 3px 6px; letter-spacing: 0; width: 100%; }
+  .slot .maxed { font-size: 11px; font-weight: bold; color: #239b56; padding: 3px 0; }
 </style>
 </head>
 <body>
@@ -109,8 +141,11 @@
     <div class="row">
       <button id="spinBtn">🧭 Spin the Compass</button>
     </div>
+    <div class="row">
+      <button id="rerollBtn" class="secondary" hidden>🍀 Re-spin (Lucky Compass)</button>
+      <button id="passBtn" class="secondary" hidden>⚓ Drop Anchor (end turn)</button>
+    </div>
     <div id="hint" class="hint"></div>
-    <div id="players" class="players"></div>
     <div id="log" class="log" aria-live="polite"></div>
     <details>
       <summary>Ship's Articles (rules)</summary>
@@ -118,9 +153,12 @@
         <li><b>Spin the compass.</b> The needle lands on a point of the rose, and the number there is how many <b>leagues</b> (grid squares) yer compass can span this turn.</li>
         <li><b>Set yer dividers.</b> A compass circle is drawn round yer ship. Click anywhere inside it to sail there in a straight line.</li>
         <li><b>Mind the land!</b> Sail toward an island and ye'll drop anchor at its shore.</li>
-        <li><b>Dig for treasure.</b> End a move right beside an island marked with an ✗ to dig up its chest. A ship carries one chest at a time.</li>
+        <li><b>Dig for treasure.</b> End a move right beside an island marked with an ✗ to dig up its chest. A ship carries one chest at a time (two with a Cargo Hold).</li>
         <li><b>Bank it.</b> Sail back into yer own harbour (the flag of yer colour) to bank the chest.</li>
-        <li><b>Plunder!</b> End a move within 1 league of a rival carrying a chest and ye steal it — unless they're safe in their own harbour.</li>
+        <li><b>Plunder!</b> End a move within 1 league of a rival carrying a chest and ye steal one — unless they're safe in their own harbour.</li>
+        <li><b>Doubloons 🪙.</b> Sail over floating barrels (+2), dig up treasure (+1), plunder a rival (+1) and bank chests (+3 each).</li>
+        <li><b>Shipwright.</b> While yer ship starts its turn docked in yer own harbour, spend doubloons on upgrades from yer ship board (below the chart).</li>
+        <li><b>Iron Hull vs Cannons.</b> Ye can only plunder a ship if yer Cannons level is at least its Iron Hull level.</li>
         <li><b>Becalmed</b> on the ☠ point? No wind — yer turn is lost.</li>
         <li>First crew to bank <b>2 chests</b> wins!</li>
       </ul>
@@ -128,6 +166,8 @@
     </details>
   </aside>
 </main>
+
+<section id="shipBoards" class="ship-boards" aria-label="Ship player boards"></section>
 
 <div id="setup" class="overlay">
   <div class="card">
@@ -163,6 +203,20 @@
   const SHORE_REACH = 0.7;                      // within this of a shoreline = can dig
   const PLUNDER_RANGE = 1.0;
   const CHESTS_TO_WIN = 2;
+  const BARREL_COUNT = 6, BARREL_GOLD = 2, BARREL_REACH = 0.6;
+  const START_GOLD = 2;
+
+  // Ship upgrades bought at the shipwright in yer home harbour
+  const UPGRADES = [
+    { key: 'sails',   icon: '⛵', name: 'Topsails',      costs: [3, 5], desc: l => `+${l || 1} league${(l || 1) > 1 ? 's' : ''} on every spin` },
+    { key: 'cannons', icon: '💣', name: 'Cannons',       costs: [3, 5], desc: l => `Plunder from ${(PLUNDER_RANGE + 0.75 * Math.max(l, 1)).toFixed(2).replace(/0$/, '')} lg; beats Hull ${Math.max(l, 1)}` },
+    { key: 'hull',    icon: '🛡️', name: 'Iron Hull',     costs: [4, 6], desc: l => `Only Cannons ${Math.max(l, 1)}+ can plunder ye` },
+    { key: 'hold',    icon: '📦', name: 'Cargo Hold',    costs: [6],    desc: () => 'Carry 2 chests at once' },
+    { key: 'lucky',   icon: '🍀', name: 'Lucky Compass', costs: [4],    desc: () => 'Re-spin once per turn' },
+    { key: 'oars',    icon: '🚣', name: 'Oars',          costs: [2],    desc: () => 'Becalmed? Row 2 leagues' },
+  ];
+  const capacity = p => 1 + p.up.hold;
+  const plunderRange = p => PLUNDER_RANGE + 0.75 * p.up.cannons;
 
   const CREWS = [
     { name: 'Crimson Corsairs', color: '#c0392b', port: { x: 1.3, y: 1.3 } },
@@ -183,7 +237,9 @@
   const spinBtn = document.getElementById('spinBtn');
   const hintEl = document.getElementById('hint');
   const bannerEl = document.getElementById('turnBanner');
-  const playersEl = document.getElementById('players');
+  const boardsEl = document.getElementById('shipBoards');
+  const rerollBtn = document.getElementById('rerollBtn');
+  const passBtn = document.getElementById('passBtn');
   const logEl = document.getElementById('log');
   const setupEl = document.getElementById('setup');
   const winEl = document.getElementById('winOverlay');
@@ -275,14 +331,16 @@
       id: i, name: c.name, color: c.color, port: c.port,
       x: c.port.x, y: c.port.y,
       heading: Math.atan2(ROWS / 2 - c.port.y, COLS / 2 - c.port.x),
-      carrying: false, banked: 0,
+      cargo: 0, banked: 0, gold: START_GOLD, luckyUsed: false,
+      up: { sails: 0, cannons: 0, hull: 0, hold: 0, lucky: 0, oars: 0 },
     }));
     state = {
       players, islands: [], current: 0,
       phase: 'spin',  // spin | spinning | aim | sailing | over
-      span: 0, wake: [], turn: 1,
+      span: 0, wake: [], turn: 1, barrels: [],
     };
     state.islands = generateIslands(numPlayers);
+    for (let i = 0; i < BARREL_COUNT; i++) spawnBarrel();
     staticLayer = renderStaticLayer();
     logEl.innerHTML = '';
     log(`A new voyage begins! ${numPlayers} crews set sail. Bank ${CHESTS_TO_WIN} chests to win.`);
@@ -295,6 +353,7 @@
   function startTurn() {
     state.phase = 'spin';
     state.span = 0;
+    cur().luckyUsed = false;
     updateUI();
   }
 
@@ -306,8 +365,18 @@
   }
 
   // ---------- Spinning the compass ----------
-  function spin() {
-    if (!state || state.phase !== 'spin') return;
+  function canReroll() {
+    const p = cur();
+    return p.up.lucky > 0 && !p.luckyUsed && (state.phase === 'aim' || state.phase === 'becalmed');
+  }
+
+  function spin(reroll = false) {
+    if (!state) return;
+    if (reroll) {
+      if (!canReroll()) return;
+      cur().luckyUsed = true;
+      log(`🍀 <b style="color:${cur().color}">${cur().name}</b> trusts the Lucky Compass and spins again…`);
+    } else if (state.phase !== 'spin') return;
     state.phase = 'spinning';
     updateUI();
     const idx = Math.floor(Math.random() * POINTS.length);
@@ -330,17 +399,66 @@
 
   function onSpinResult(idx) {
     const p = cur();
-    const span = SPANS[idx];
-    if (span === 0) {
-      log(`<b style="color:${p.color}">${p.name}</b> spun ☠ ${POINTS[idx]} — becalmed! No wind this turn.`);
+    const tag = `<b style="color:${p.color}">${p.name}</b>`;
+    if (SPANS[idx] === 0) {
+      if (p.up.oars) {
+        state.span = 2;
+        state.phase = 'aim';
+        log(`${tag} spun ☠ ${POINTS[idx]} — becalmed, but the crew run out the 🚣 oars and row <b>2</b> leagues.`);
+        updateUI();
+        return;
+      }
+      log(`${tag} spun ☠ ${POINTS[idx]} — becalmed! No wind this turn.`);
       state.phase = 'becalmed';
       updateUI();
-      setTimeout(endTurn, 1400);
+      if (!canReroll()) setTimeout(endTurn, 1400);
       return;
     }
-    state.span = span;
+    const bonus = p.up.sails;
+    state.span = SPANS[idx] + bonus;
     state.phase = 'aim';
-    log(`<b style="color:${p.color}">${p.name}</b> spun ${POINTS[idx]}: compass spans <b>${span}</b> leagues.`);
+    log(`${tag} spun ${POINTS[idx]}: compass spans <b>${state.span}</b> leagues${bonus ? ` (${SPANS[idx]} + ${bonus} ⛵)` : ''}.`);
+    updateUI();
+  }
+
+  // ---------- Floating barrels (doubloons) ----------
+  function spawnBarrel() {
+    for (let t = 0; t < 300; t++) {
+      const b = { x: rand(1.5, COLS - 1.5), y: rand(1.5, ROWS - 1.5), bob: rand(0, 6) };
+      if (state.islands.some(isl => shoreDistance(isl, b) < 0.7)) continue;
+      if (state.players.some(o => dist(o.port, b) < PORT_RADIUS + 1.6 || dist(o, b) < 1.5)) continue;
+      if (state.barrels.some(o => dist(o, b) < 2.2)) continue;
+      state.barrels.push(b);
+      return;
+    }
+  }
+
+  function collectBarrels(p) {
+    for (const b of state.barrels.slice()) {
+      if (dist(b, p) <= BARREL_REACH) {
+        state.barrels.splice(state.barrels.indexOf(b), 1);
+        p.gold += BARREL_GOLD;
+        log(`🛢️ <b style="color:${p.color}">${p.name}</b> hauled aboard a floating barrel: +${BARREL_GOLD} 🪙`);
+        spawnBarrel();
+        updateUI();
+      }
+    }
+  }
+
+  // ---------- Shipwright ----------
+  function inHarbour(p) { return dist(p, p.port) <= PORT_RADIUS; }
+  function canShop(p) { return state.phase === 'spin' && p === cur() && inHarbour(p); }
+
+  function buy(key) {
+    const p = cur();
+    const u = UPGRADES.find(x => x.key === key);
+    if (!u || !canShop(p)) return;
+    const lvl = p.up[key];
+    const cost = u.costs[lvl];
+    if (cost === undefined || p.gold < cost) return;
+    p.gold -= cost;
+    p.up[key]++;
+    log(`🔨 <b style="color:${p.color}">${p.name}</b> fitted ${u.icon} ${u.name}${u.costs.length > 1 ? ' ' + 'I'.repeat(p.up[key]) : ''} for ${cost} 🪙.`);
     updateUI();
   }
 
@@ -397,6 +515,7 @@
       p.y = course.from.y + course.dir.y * course.travelled * e;
       state.wake.push({ x: p.x, y: p.y });
       if (state.wake.length > 60) state.wake.shift();
+      collectBarrels(p);
       if (t >= 1) {
         sailAnim = null;
         p.x = course.to.x; p.y = course.to.y;
@@ -421,40 +540,50 @@
     const tag = `<b style="color:${p.color}">${p.name}</b>`;
 
     // Bank treasure at home port
-    if (p.carrying && dist(p, p.port) <= PORT_RADIUS) {
-      p.carrying = false;
-      p.banked++;
-      log(`💰 ${tag} banked a chest in their harbour! (${p.banked}/${CHESTS_TO_WIN})`);
+    if (p.cargo > 0 && inHarbour(p)) {
+      const n = p.cargo;
+      p.cargo = 0;
+      p.banked += n;
+      p.gold += 3 * n;
+      log(`💰 ${tag} banked ${n > 1 ? n + ' chests' : 'a chest'} in their harbour! (${p.banked}/${CHESTS_TO_WIN}) +${3 * n} 🪙`);
       if (p.banked >= CHESTS_TO_WIN) return win(p);
     }
 
     // Plunder a rival carrying treasure
-    if (!p.carrying) {
-      const victim = state.players.find(o => o !== p && o.carrying &&
-        dist(o, p) <= PLUNDER_RANGE && dist(o, o.port) > PORT_RADIUS);
-      if (victim) {
-        victim.carrying = false;
-        p.carrying = true;
-        log(`⚔️ ${tag} boarded the <b style="color:${victim.color}">${victim.name}</b> and plundered their chest!`);
+    if (p.cargo < capacity(p)) {
+      const victims = state.players.filter(o => o !== p && o.cargo > 0 &&
+        dist(o, p) <= plunderRange(p) && !inHarbour(o));
+      for (const victim of victims) {
+        if (p.cargo >= capacity(p)) break;
+        const vtag = `<b style="color:${victim.color}">${victim.name}</b>`;
+        if (p.up.cannons < victim.up.hull) {
+          log(`🛡️ ${tag}'s shot bounced off the ${vtag}'s Iron Hull! (need Cannons ${victim.up.hull})`);
+          continue;
+        }
+        victim.cargo--;
+        p.cargo++;
+        p.gold += 1;
+        log(`⚔️ ${tag} boarded the ${vtag} and plundered a chest! +1 🪙`);
       }
     }
 
     // Dig for treasure
-    if (!p.carrying) {
+    if (p.cargo < capacity(p)) {
       const { isl, d } = nearestIsland(p);
       if (isl && d <= SHORE_REACH && isl.chest) {
         isl.chest = false;
         isl.dug = true;
-        p.carrying = true;
+        p.cargo++;
+        p.gold += 1;
         staticLayer = renderStaticLayer();
-        log(`⛏️ ${tag} dug up the treasure on <i>${isl.name}</i>! Now get it home.`);
+        log(`⛏️ ${tag} dug up the treasure on <i>${isl.name}</i>! +1 🪙`);
       } else if (isl && d <= SHORE_REACH && isl.dug) {
         log(`${tag} found only an empty hole on <i>${isl.name}</i>.`);
       }
     }
 
     const remaining = state.islands.filter(i => i.chest).length;
-    if (remaining === 0 && !state.players.some(o => o.carrying) && state.phase !== 'over') {
+    if (remaining === 0 && !state.players.some(o => o.cargo > 0) && state.phase !== 'over') {
       // Should not happen (enough chests exist), but end gracefully just in case.
       const best = state.players.slice().sort((a, b) => b.banked - a.banked)[0];
       return win(best);
@@ -488,28 +617,81 @@
     logEl.prepend(d);
   }
 
+  function shipSVG(o) {
+    const sails = 2 + Math.min(1, o.up.sails);
+    let s = `<svg viewBox="0 0 64 40" aria-hidden="true">
+      <path d="M4 26 L60 26 L52 36 L12 36 Z" fill="#7a4e2a" stroke="${o.up.hull ? '#6d7780' : '#3b2412'}" stroke-width="${o.up.hull ? 3 : 1.5}"/>`;
+    for (let i = 0; i < o.up.cannons * 2; i++) s += `<circle cx="${18 + i * 9}" cy="30" r="2.2" fill="#222"/>`;
+    const xs = sails === 3 ? [16, 32, 48] : [22, 42];
+    xs.forEach((x, i) => {
+      const h = (i === 1 && sails === 3 ? 22 : 18) + o.up.sails * 1.5;
+      s += `<line x1="${x}" y1="26" x2="${x}" y2="${26 - h - 2}" stroke="#3b2412" stroke-width="1.5"/>
+            <path d="M${x - 8} ${26 - h} Q${x} ${22 - h / 2} ${x - 8} 23 L${x + 8} 23 Q${x + 2} ${22 - h / 2} ${x + 8} ${26 - h} Z" fill="#fbf3df" stroke="${o.color}" stroke-width="1.5"/>`;
+    });
+    s += `<path d="M${xs[xs.length - 1]} ${4} l8 3 l-8 3 Z" fill="${o.color}"/>`;
+    if (o.up.oars) s += `<line x1="14" y1="33" x2="6" y2="40" stroke="#6b4a2b" stroke-width="2"/><line x1="50" y1="33" x2="58" y2="40" stroke="#6b4a2b" stroke-width="2"/>`;
+    return s + '</svg>';
+  }
+
+  function renderBoards() {
+    boardsEl.innerHTML = state.players.map((o, i) => {
+      const active = i === state.current && state.phase !== 'over';
+      const shop = canShop(o);
+      let status;
+      if (shop) status = `<div class="sb-status open">⚓ Docked in harbour — the shipwright is open!</div>`;
+      else if (inHarbour(o)) status = `<div class="sb-status">⚓ In harbour — shipwright opens at the start of yer turn.</div>`;
+      else status = `<div class="sb-status">🌊 At sea — return to harbour to buy upgrades.</div>`;
+      const slots = UPGRADES.map(u => {
+        const lvl = o.up[u.key], max = u.costs.length, cost = u.costs[lvl];
+        const pips = max > 1 ? `<div class="pips">${'●'.repeat(lvl)}${'○'.repeat(max - lvl)}</div>` : `<div class="pips">${lvl ? '●' : '○'}</div>`;
+        let action = '';
+        if (lvl >= max) action = `<div class="maxed">✔ Fitted</div>`;
+        else if (shop) action = `<button data-buy="${u.key}" ${o.gold < cost ? 'disabled' : ''}>Buy ${cost} 🪙</button>`;
+        else action = `<div class="pips">${cost} 🪙</div>`;
+        return `<div class="slot ${lvl ? 'owned' : 'none'}" title="${u.name}: ${u.desc(lvl < max ? lvl + 1 : lvl)}">
+          <div class="slot-icon">${u.icon}</div>
+          <div class="slot-name">${u.name}</div>
+          ${pips}
+          <div class="slot-desc">${u.desc(lvl < max ? lvl + 1 : lvl)}</div>
+          ${action}
+        </div>`;
+      }).join('');
+      return `<div class="ship-board ${active ? 'active' : ''}" style="--c:${o.color}">
+        <div class="sb-head">${shipSVG(o)}
+          <div>
+            <div class="sb-name">${o.name}</div>
+            <div class="sb-stats">
+              <span title="doubloons">🪙 ${o.gold}</span>
+              <span title="chests aboard">📦 ${o.cargo}/${capacity(o)}</span>
+              <span title="chests banked">💰 ${o.banked}/${CHESTS_TO_WIN}</span>
+            </div>
+          </div>
+        </div>
+        ${status}
+        <div class="slots">${slots}</div>
+      </div>`;
+    }).join('');
+  }
+
   function updateUI() {
     if (!state) return;
     const p = cur();
     bannerEl.textContent = state.phase === 'over' ? 'Game Over' : `${p.name}`;
     bannerEl.style.background = p.color;
     spinBtn.disabled = state.phase !== 'spin';
+    rerollBtn.hidden = !canReroll();
+    passBtn.hidden = !(state.phase === 'aim' || (state.phase === 'becalmed' && canReroll()));
     const hints = {
-      spin: p.carrying ? 'Ye have a chest aboard — spin and make for yer harbour!' : 'Spin the compass to see how far ye can sail.',
+      spin: inHarbour(p) && !p.cargo ? 'Docked in harbour: visit the shipwright on yer ship board, then spin the compass.'
+        : p.cargo ? 'Ye have treasure aboard — spin and make for yer harbour!' : 'Spin the compass to see how far ye can sail.',
       spinning: 'The needle spins…',
       aim: `Yer compass spans ${state.span} leagues. Click inside the circle to set yer course.`,
       sailing: 'Full sail ahead!',
-      becalmed: 'Becalmed! The sails hang limp…',
+      becalmed: canReroll() ? 'Becalmed! Use yer Lucky Compass, or drop anchor.' : 'Becalmed! The sails hang limp…',
       over: 'The voyage is over.',
     };
     hintEl.textContent = hints[state.phase] || '';
-    playersEl.innerHTML = state.players.map((o, i) => `
-      <div class="player ${i === state.current && state.phase !== 'over' ? 'active' : ''}">
-        <span class="swatch" style="background:${o.color}"></span>
-        <span class="name">${o.name}</span>
-        <span title="carrying a chest">${o.carrying ? '📦' : ''}</span>
-        <span class="chests" title="chests banked">${'💰'.repeat(o.banked)}${'·'.repeat(Math.max(0, CHESTS_TO_WIN - o.banked))}</span>
-      </div>`).join('');
+    renderBoards();
   }
 
   // ---------- Rendering: static sea chart ----------
@@ -694,13 +876,29 @@
     c.closePath();
     c.fillStyle = '#7a4e2a';
     c.fill();
+    if (p.up.hull) { c.strokeStyle = '#8a959e'; c.lineWidth = 4; c.stroke(); }
     c.strokeStyle = '#3b2412'; c.lineWidth = 2; c.stroke();
+    // cannons poke out both sides
+    c.fillStyle = '#1b1b1b';
+    for (let k = 0; k < p.up.cannons; k++) {
+      const cx = 4 - k * 9;
+      c.fillRect(cx - 2, -11, 4, 4);
+      c.fillRect(cx - 2, 7, 4, 4);
+    }
+    // oars
+    if (p.up.oars) {
+      c.strokeStyle = '#5b3d22'; c.lineWidth = 1.5;
+      for (const ox of [-8, 0, 8]) {
+        c.beginPath(); c.moveTo(ox, -7); c.lineTo(ox - 4, -15); c.stroke();
+        c.beginPath(); c.moveTo(ox, 7); c.lineTo(ox - 4, 15); c.stroke();
+      }
+    }
     c.fillStyle = '#a77445';
     c.fillRect(-10, -4, 22, 8);
     // sails (seen from above as curved bars)
     c.fillStyle = '#fbf3df';
     c.strokeStyle = p.color; c.lineWidth = 2.5;
-    for (const sx of [6, -5]) {
+    for (const sx of (p.up.sails ? [12, 3, -6] : [6, -5])) {
       c.beginPath();
       c.moveTo(sx, -12);
       c.quadraticCurveTo(sx + 7, 0, sx, 12);
@@ -710,16 +908,19 @@
     // flag
     c.fillStyle = p.color;
     c.fillRect(-18, -3, -8, 6);
-    // carried chest
-    if (p.carrying) {
+    // carried chests
+    if (p.cargo > 0) {
       c.rotate(-(p.heading + Math.sin(time / 600 + p.id) * 0.04));
-      c.fillStyle = '#8b5a2b';
-      c.fillRect(-7, -26, 14, 10);
-      c.fillStyle = '#f2c230';
-      c.fillRect(-7, -23, 14, 2);
-      c.fillRect(-1.5, -23, 3, 5);
-      c.strokeStyle = '#3b2412'; c.lineWidth = 1.5;
-      c.strokeRect(-7, -26, 14, 10);
+      for (let k = 0; k < p.cargo; k++) {
+        const ox = (k - (p.cargo - 1) / 2) * 16;
+        c.fillStyle = '#8b5a2b';
+        c.fillRect(ox - 7, -26, 14, 10);
+        c.fillStyle = '#f2c230';
+        c.fillRect(ox - 7, -23, 14, 2);
+        c.fillRect(ox - 1.5, -23, 3, 5);
+        c.strokeStyle = '#3b2412'; c.lineWidth = 1.5;
+        c.strokeRect(ox - 7, -26, 14, 10);
+      }
     }
     c.restore();
   }
@@ -852,6 +1053,25 @@
       }
     }
 
+    // floating barrels
+    for (const b of state.barrels) {
+      const bx = b.x * S, by = b.y * S + Math.sin(time / 500 + b.bob) * 2;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(Math.sin(time / 700 + b.bob) * 0.2);
+      ctx.fillStyle = 'rgba(255,255,255,.25)';
+      ctx.beginPath(); ctx.ellipse(0, 6, 13, 4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#9c6a36';
+      ctx.beginPath(); ctx.ellipse(0, 0, 10, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#3b2412'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = '#555';
+      ctx.beginPath(); ctx.moveTo(-5, -6); ctx.lineTo(-5, 6); ctx.moveTo(5, -6); ctx.lineTo(5, 6); ctx.stroke();
+      ctx.fillStyle = '#f2c230';
+      ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('$', 0, 0.5);
+      ctx.restore();
+    }
+
     // ships (current on top)
     state.players.forEach((o, i) => { if (i !== state.current) drawShip(ctx, o, time, false); });
     drawShip(ctx, p, time, true);
@@ -964,7 +1184,20 @@
       flashHint('Spin the compass first!');
     }
   });
-  spinBtn.addEventListener('click', spin);
+  spinBtn.addEventListener('click', () => spin());
+  rerollBtn.addEventListener('click', () => spin(true));
+  passBtn.addEventListener('click', () => {
+    if (state && (state.phase === 'aim' || state.phase === 'becalmed')) {
+      log(`<b style="color:${cur().color}">${cur().name}</b> dropped anchor and stayed put.`);
+      const p = cur();
+      state.phase = 'sailing';
+      if (p.cargo && inHarbour(p)) resolveArrival(); else setTimeout(endTurn, 300);
+    }
+  });
+  boardsEl.addEventListener('click', e => {
+    const b = e.target.closest('button[data-buy]');
+    if (b) buy(b.dataset.buy);
+  });
   document.addEventListener('keydown', e => {
     if ((e.code === 'Space' || e.code === 'Enter') && state && state.phase === 'spin' && setupEl.hidden && winEl.hidden) {
       e.preventDefault();
@@ -990,7 +1223,7 @@
   });
 
   // expose a tiny hook for automated testing
-  window.__game = { get state() { return state; }, spin, sailTo, newGame };
+  window.__game = { get state() { return state; }, spin, sailTo, newGame, buy, refresh: () => updateUI() };
 
   requestAnimationFrame(render);
 })();
